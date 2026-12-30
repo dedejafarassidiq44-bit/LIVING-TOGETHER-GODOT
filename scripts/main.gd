@@ -622,8 +622,8 @@ func sleep_action(cuddle: bool) -> void:
 		refresh_game(),"Istirahat","sleep_portrait","peaceful")
 
 func beach_date() -> void:
-	var old_player_outfit := state.player_outfit
-	var old_partner_outfit := state.partner_outfit
+	var old_player_outfit: String = state.player_outfit
+	var old_partner_outfit: String = state.partner_outfit
 	state.player_outfit = "Pantai"
 	state.partner_outfit = "Pantai"
 	world.set_beach_mode(true)
