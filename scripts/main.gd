@@ -19,6 +19,8 @@ var panel: Control
 var hud: Control
 var footer: Control
 var dialog: Control
+var dialog_portrait_pose := "talk"
+var dialog_portrait_mood := "happy"
 var status_light: Label
 var portrait_view: SubViewport
 var portrait_model: Node3D
@@ -67,7 +69,11 @@ func _ready() -> void:
 		run_self_test()
 
 func _process(delta: float) -> void:
-	if mode == "game" and not modal_open:
+	if mode == "title":
+		ambient_timer += delta
+		world.camera.position.x = 11.0 + sin(ambient_timer * 0.22) * 0.18
+		world.camera.look_at(Vector3(0,0.8,0))
+	elif mode == "game" and not modal_open:
 		ambient_timer += delta
 		if ambient_timer > 14.0:
 			ambient_timer = 0.0
@@ -178,6 +184,7 @@ func hide_world_actors() -> void:
 func show_title() -> void:
 	clear_ui()
 	mode = "title"
+	world.set_beach_mode(false)
 	world.camera.size = 13.1
 	world.camera.h_offset = -2.7
 	world.set_time(16)
@@ -249,6 +256,7 @@ func show_names() -> void:
 	button(bg,"Kembali",Rect2(40,510,600,48),show_gender,true,true)
 
 func prepare_world() -> void:
+	world.set_beach_mode(false)
 	world.spawn_people(state.gender=="Cewek",state.player_outfit,state.partner_outfit)
 	world.set_time(state.hour)
 	world.set_child(state.child)
@@ -332,6 +340,7 @@ func show_game_over(reason: String) -> void:
 
 func show_game() -> void:
 	clear_ui()
+	world.set_beach_mode(false)
 	mode = "game"
 	ambient_timer=0
 	world.camera.size=14.3
@@ -423,7 +432,7 @@ func close_modal() -> void:
 	elif mode=="approach":
 		show_approach()
 
-func portrait(parent: Control, is_player: bool, pose_name: String = "talk", rect: Rect2 = Rect2(18,64,384,184)) -> void:
+func portrait(parent: Control, is_player: bool, pose_name: String = "talk", rect: Rect2 = Rect2(18,64,384,184), mood_name: String = "happy") -> void:
 	portrait_slot=SubViewportContainer.new()
 	parent.add_child(portrait_slot)
 	portrait_slot.stretch=true
@@ -453,18 +462,19 @@ func portrait(parent: Control, is_player: bool, pose_name: String = "talk", rect
 	portrait_model.build(female)
 	portrait_model.set_outfit(state.player_outfit if is_player else state.partner_outfit)
 	portrait_model.set_pose(pose_name)
+	portrait_model.set_mood(mood_name)
 	var cam:=Camera3D.new()
 	cam.projection=Camera3D.PROJECTION_ORTHOGONAL
-	cam.size=1.15
+	cam.size=1.55
 	portrait_view.add_child(cam)
-	cam.position=Vector3(0.04,1.42,-3)
-	cam.look_at(Vector3(0,1.33,0))
+	cam.position=Vector3(0.04,1.40,-3.1)
+	cam.look_at(Vector3(0,1.27,0))
 	cam.current=true
 
 func get_speaker(which: String) -> String:
 	return state.player_name if which=="Pemain" else state.partner_name
 
-func show_choices(title: String, description: String, options: Array, which: String = "", closable: bool = true) -> void:
+func show_choices(title: String, description: String, options: Array, which: String = "", closable: bool = true, portrait_pose: String = "talk", portrait_mood: String = "happy") -> void:
 	clear_dialog()
 	modal_open=true
 	var p := surface(ui,Rect2(838,124,422,518),Color("#142d46"))
@@ -474,7 +484,7 @@ func show_choices(title: String, description: String, options: Array, which: Str
 		button(p,"X",Rect2(376,15,34,34),close_modal,true,true)
 	var y := 68
 	if not which.is_empty():
-		portrait(p,which=="Pemain","talk",Rect2(16,66,390,140))
+		portrait(p,which=="Pemain",portrait_pose,Rect2(16,66,390,140),portrait_mood)
 		label(p,get_speaker(which),Rect2(18,210,386,31),22,ACCENT)
 		y=243
 	var description_height := 72 if not which.is_empty() else 106
@@ -492,9 +502,11 @@ func show_choices(title: String, description: String, options: Array, which: Str
 		if opt.size()>2:
 			b.disabled=not bool(opt[2])
 
-func show_exchange(lines: Array, after: Callable, heading: String = "Percakapan") -> void:
+func show_exchange(lines: Array, after: Callable, heading: String = "Percakapan", portrait_pose: String = "talk", portrait_mood: String = "happy") -> void:
 	dialog_queue=lines.duplicate()
 	after_dialog=after
+	dialog_portrait_pose=portrait_pose
+	dialog_portrait_mood=portrait_mood
 	show_next_line(heading)
 
 func show_next_line(heading: String) -> void:
@@ -509,7 +521,7 @@ func show_next_line(heading: String) -> void:
 	var p:=surface(ui,Rect2(838,124,422,518),Color("#142d46"))
 	dialog=p
 	label(p,heading,Rect2(18,10,386,49),27,ACCENT,true)
-	portrait(p,line[0]=="Pemain","talk")
+	portrait(p,line[0]=="Pemain",dialog_portrait_pose,Rect2(18,64,384,184),dialog_portrait_mood)
 	label(p,get_speaker(str(line[0])),Rect2(18,255,386,37),25,ACCENT)
 	label(p,str(line[1]),Rect2(18,299,386,124),24,INK,true)
 	button(p,"Lanjut  ›",Rect2(18,440,386,59),func(): show_next_line(heading))
@@ -521,14 +533,20 @@ func complete_action(name: String, pose_name: String, delta: int, hours: int, li
 	world.pose_pair(pose_name)
 	state.apply(delta,hours,income,energy_delta,hunger_delta)
 	world.set_time(state.hour)
-	# Show the animated action in the apartment while dialogue proceeds.
+	var portrait_pose := pose_name
+	if pose_name in ["sleep","cuddle_sleep"]:
+		portrait_pose = "sleep_portrait"
+	var portrait_mood := "happy" if delta >= 0 else "sad"
+	if pose_name in ["sleep","cuddle_sleep"]:
+		portrait_mood = "peaceful"
+	# The dialogue portrait mirrors the same action pose, not a generic talking pose.
 	show_exchange(lines,func():
 		if state.love==0 and state.stage!="Pendekatan":
 			show_game_over("Hubungan perlu dipulihkan. Kembali ke checkpoint terakhir.")
 		else:
 			state.mark_checkpoint()
 			state.save_game()
-			refresh_game(),name)
+			refresh_game(),name,portrait_pose,portrait_mood)
 
 func activity(key: String) -> void:
 	match key:
@@ -536,6 +554,7 @@ func activity(key: String) -> void:
 			show_choices("Belanja","Pilih kegiatan.",[
 				["Belanja kebutuhan rumah",func(): show_shop()],
 				["Jalan bersama pasangan",func(): complete_action("Jalan bersama","walk",6,2,[["Pemain","Mau jalan-jalan sebentar?"],["Pasangan","Ayo. Kita nikmati waktu berdua."]])],
+				["Kencan ke pantai",beach_date],
 				["Lihat inventory",show_inventory]])
 		"work":
 			show_choices("Kerja","Pilih durasi bekerja.",[
@@ -556,7 +575,7 @@ func activity(key: String) -> void:
 		"hug":
 			show_choices("Waktu berdua","Pilih aktivitas yang disepakati bersama.",[
 				["Berpelukan",func(): complete_action("Berpelukan","hug",8,1,[["Pemain","Boleh aku peluk?"],["Pasangan","Boleh. Aku juga ingin dekat denganmu."]])],
-				["Ciuman",func(): complete_action("Momen romantis","hug",7,1,[["Pemain","Boleh aku menciummu?"],["Pasangan","Iya."]])],
+				["Ciuman",func(): complete_action("Momen romantis","kiss",7,1,[["Pemain","Boleh aku menciummu?"],["Pasangan","Iya, aku juga ingin."]])],
 				["Tidur berpelukan",func(): sleep_action(true)],
 				["Rencana keluarga",show_family,state.stage=="Menikah" and state.love>=State.LOVE_FAMILY]])
 		"sleep":
@@ -591,16 +610,35 @@ func give_gift(item: String) -> void:
 	complete_action("Memberi hadiah","talk",10,1,[["Pemain","Aku punya sesuatu buat kamu."],["Pasangan","Wah, terima kasih sudah mengingatku!"]])
 
 func sleep_action(cuddle: bool) -> void:
-	world.pose_pair("sleep")
+	world.pose_pair("cuddle_sleep" if cuddle else "sleep")
 	if cuddle:
 		state.apply(5,0,0,0,0)
 	state.rest()
 	last_activity="Tidur berpelukan" if cuddle else "Hari baru"
-	show_exchange([["Pemain","Selamat malam."],["Pasangan","Selamat tidur. Sampai besok."]],func():
+	show_exchange([["Pemain","Selamat malam."],["Pasangan","Selamat tidur. Aku nyaman di dekatmu."]],func():
 		world.set_time(state.hour)
 		world.set_child(state.child)
 		world.pose_pair("idle")
-		refresh_game(),"Istirahat")
+		refresh_game(),"Istirahat","sleep_portrait","peaceful")
+
+func beach_date() -> void:
+	var old_player_outfit := state.player_outfit
+	var old_partner_outfit := state.partner_outfit
+	state.player_outfit = "Pantai"
+	state.partner_outfit = "Pantai"
+	world.set_beach_mode(true)
+	world.player.set_outfit("Pantai")
+	world.partner.set_outfit("Pantai")
+	world.pose_pair("beach")
+	state.apply(9,3,0,-10,8)
+	show_exchange([["Pemain","Anginnya enak. Senang bisa jalan ke pantai bareng kamu."],["Pasangan","Aku suka suasana seperti ini. Kita foto bareng, yuk."],["Pemain","Tentu. Hari ini jadi kenangan yang bagus."]],func():
+		world.set_beach_mode(false)
+		state.player_outfit = old_player_outfit
+		state.partner_outfit = old_partner_outfit
+		prepare_world()
+		state.mark_checkpoint()
+		state.save_game()
+		refresh_game(),"Kencan di pantai","talk","happy")
 
 func show_shop() -> void:
 	var p:=open_modal("Toko")
@@ -635,7 +673,7 @@ func show_wardrobe() -> void:
 	label(p,"Pilih karakter.",Rect2(18,72,386,52),23,MUTED)
 	button(p,"Pemain · "+state.player_name,Rect2(15,138,390,73),func(): wardrobe_for(true),true)
 	button(p,"Pasangan · "+state.partner_name,Rect2(15,226,390,73),func(): wardrobe_for(false),true)
-	label(p,"Model pakaian preview berubah warna dan potongan; pakaian detail akan menggantikan model sementara.",Rect2(18,322,386,150),18,MUTED,true)
+	label(p,"Setiap pilihan mengubah palet, lapisan lengan, dan bentuk pakaian karakter.",Rect2(18,322,386,150),18,MUTED,true)
 
 func wardrobe_for(is_player: bool) -> void:
 	var p:=open_modal("Pakaian · "+(state.player_name if is_player else state.partner_name))
@@ -652,8 +690,8 @@ func wardrobe_for(is_player: bool) -> void:
 			world.player.set_outfit(state.player_outfit)
 			world.partner.set_outfit(state.partner_outfit)
 			wardrobe_for(is_player),true,outfit!=chosen)
-		# Beach outfit is reserved for a beach scene, not the apartment.
-		b.disabled=outfit=="Pantai"
+		# Outfit Pantai can be previewed in the wardrobe and worn during a beach date.
+		b.disabled=false
 
 func show_relationship() -> void:
 	var p:=open_modal("Hubungan")
@@ -783,5 +821,11 @@ func run_self_test() -> void:
 	show_wardrobe()
 	wardrobe_for(false)
 	await get_tree().process_frame
-	print("LIVING TOGETHER self-test passed: dual POV, checkpoints, scenes, shopping, relationship, save, wardrobe.")
+	world.set_beach_mode(true)
+	assert(world.beach_root.visible)
+	world.pose_pair("kiss")
+	world.pose_pair("cuddle_sleep")
+	world.set_beach_mode(false)
+	assert(not world.beach_root.visible)
+	print("LIVING TOGETHER self-test passed: dual POV, checkpoints, scenes, shopping, relationship, save, wardrobe, kiss/cuddle poses, beach location.")
 	get_tree().quit()

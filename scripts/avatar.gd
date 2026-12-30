@@ -1,248 +1,326 @@
 extends Node3D
-## Original articulated 3D preview model. Meshes are generated offline at runtime.
-## The skeleton-like hierarchy can be replaced by final skinned models without changing activity APIs.
-var feminine: bool = false
+## Procedural anime-style adult character. Kept lightweight for Android Compatibility renderer.
+var feminine := false
 var model: Node3D
 var head_pivot: Node3D
 var left_arm: Node3D
 var right_arm: Node3D
+var left_forearm: Node3D
+var right_forearm: Node3D
 var left_leg: Node3D
 var right_leg: Node3D
-var left_elbow: Node3D
-var right_elbow: Node3D
 var left_knee: Node3D
 var right_knee: Node3D
 var eye_parts: Array[Node3D] = []
+var brows: Array[MeshInstance3D] = []
+var sleeves: Array[MeshInstance3D] = []
+var lower_pants: Array[MeshInstance3D] = []
+var skirt: MeshInstance3D
 var top_material: StandardMaterial3D
 var bottom_material: StandardMaterial3D
-var sleeves: Array[MeshInstance3D] = []
-var longs: Array[MeshInstance3D] = []
-var pose: String = "idle"
-var elapsed: float = 0.0
-var phase: float = 0.0
-var mood: String = "normal"
 var skin: StandardMaterial3D
 var hair: StandardMaterial3D
 var hair_light: StandardMaterial3D
-var ink: StandardMaterial3D
 var shoe: StandardMaterial3D
+var mouth: MeshInstance3D
+var pose := "idle"
+var mood := "happy"
+var elapsed := 0.0
+var phase := 0.0
 
-func mat(col: Color, rough: float = 0.85) -> StandardMaterial3D:
+func mat(hex: String, rough: float = 0.78) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
-	m.albedo_color = col
+	m.albedo_color = Color(hex)
 	m.roughness = rough
+	m.metallic = 0.0
+	m.specular_mode = BaseMaterial3D.SPECULAR_SCHLICK_GGX
+	momaterial(m)
 	return m
 
-func ball(parent: Node3D, p: Vector3, size: Vector3, m: Material, rot: Vector3 = Vector3.ZERO) -> MeshInstance3D:
-	var node := MeshInstance3D.new()
+func momaterial(m: StandardMaterial3D) -> void:
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
+
+func part(parent: Node3D, p: Vector3) -> Node3D:
+	var n := Node3D.new()
+	parent.add_child(n)
+	n.position = p
+	return n
+
+func sphere(parent: Node3D, p: Vector3, size: Vector3, material: Material, rot: Vector3 = Vector3.ZERO) -> MeshInstance3D:
+	var n := MeshInstance3D.new()
 	var mesh := SphereMesh.new()
 	mesh.radius = 0.5
 	mesh.height = 1.0
+	mesh.radial_segments = 24
+	mesh.rings = 12
+	n.mesh = mesh
+	n.position = p
+	n.scale = size
+	n.rotation = rot
+	n.material_override = material
+	parent.add_child(n)
+	return n
+
+func capsule(parent: Node3D, p: Vector3, radius: float, height: float, material: Material, rot: Vector3 = Vector3.ZERO) -> MeshInstance3D:
+	var n := MeshInstance3D.new()
+	var mesh := CapsuleMesh.new()
+	mesh.radius = radius
+	mesh.height = maxf(height, radius * 2.05)
 	mesh.radial_segments = 16
 	mesh.rings = 8
-	node.mesh = mesh
-	node.position = p
-	node.scale = size
-	node.rotation = rot
-	node.material_override = m
-	parent.add_child(node)
-	return node
+	n.mesh = mesh
+	n.position = p
+	n.rotation = rot
+	n.material_override = material
+	parent.add_child(n)
+	return n
 
-func part(parent: Node3D, p: Vector3) -> Node3D:
-	var node := Node3D.new()
-	parent.add_child(node)
-	node.position = p
-	return node
+func box(parent: Node3D, p: Vector3, size: Vector3, material: Material, rot: Vector3 = Vector3.ZERO) -> MeshInstance3D:
+	var n := MeshInstance3D.new()
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	n.mesh = mesh
+	n.position = p
+	n.rotation = rot
+	n.material_override = material
+	parent.add_child(n)
+	return n
+
+func cylinder(parent: Node3D, p: Vector3, top_radius: float, bottom_radius: float, height: float, material: Material) -> MeshInstance3D:
+	var n := MeshInstance3D.new()
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = top_radius
+	mesh.bottom_radius = bottom_radius
+	mesh.height = height
+	mesh.radial_segments = 24
+	n.mesh = mesh
+	n.position = p
+	n.material_override = material
+	parent.add_child(n)
+	return n
 
 func build(is_feminine: bool) -> void:
 	feminine = is_feminine
-	phase = 0.65 if feminine else 0.0
-	model = part(self,Vector3.ZERO)
-	skin = mat(Color("#edc2a6"))
-	hair = mat(Color("#35262d") if feminine else Color("#272a32"))
-	hair_light = mat(Color("#4d3640") if feminine else Color("#363a45"))
-	ink = mat(Color("#24303b"))
-	shoe = mat(Color("#273746"))
-	top_material = mat(Color("#e9d4c4") if feminine else Color("#8cb4c8"))
-	bottom_material = mat(Color("#5e7f92") if feminine else Color("#414e60"))
-	var waist := 0.31 if feminine else 0.35
-	var shoulder := 0.385 if feminine else 0.445
-	# Shoes, articulated legs, hips and distinct fabric layers.
-	left_leg = part(model,Vector3(-waist*0.28,0.85,0))
-	right_leg = part(model,Vector3(waist*0.28,0.85,0))
-	for leg in [left_leg,right_leg]:
-		ball(leg,Vector3(0,-0.20,0),Vector3(0.158,0.46,0.17),skin)
-		ball(leg,Vector3(0,-0.13,0),Vector3(0.187,0.31,0.195),bottom_material)
-		var knee := part(leg,Vector3(0,-0.405,0))
-		ball(knee,Vector3(0,-0.17,0),Vector3(0.13,0.39,0.14),skin)
-		longs.append(ball(leg,Vector3(0,-0.26,0),Vector3(0.175,0.30,0.185),bottom_material))
-		longs.append(ball(knee,Vector3(0,-0.15,0),Vector3(0.155,0.40,0.165),bottom_material))
-		ball(knee,Vector3(0,-0.365,-0.045),Vector3(0.17,0.13,0.28),shoe)
+	phase = 0.8 if feminine else 0.0
+	model = part(self, Vector3.ZERO)
+	skin = mat("#bd896b", 0.68)
+	hair = mat("#26252d", 0.72)
+	hair_light = mat("#46404b", 0.70)
+	shoe = mat("#303846", 0.72)
+	top_material = mat("#8db8ce", 0.78)
+	bottom_material = mat("#43566b", 0.82)
+	var shoulder := 0.40 if feminine else 0.44
+	var hip := 0.33 if feminine else 0.35
+
+	# Feet, articulated legs and a separate lower-leg joint.
+	left_leg = part(model, Vector3(-hip * 0.34, 0.91, 0))
+	right_leg = part(model, Vector3(hip * 0.34, 0.91, 0))
+	for leg in [left_leg, right_leg]:
+		capsule(leg, Vector3(0, -0.20, 0), 0.094, 0.45, bottom_material)
+		var knee := part(leg, Vector3(0, -0.39, 0))
+		capsule(knee, Vector3(0, -0.17, 0), 0.074, 0.39, bottom_material)
+		lower_pants.append(knee.get_child(0) as MeshInstance3D)
+		sphere(knee, Vector3(0, -0.35, -0.055), Vector3(0.17, 0.105, 0.29), shoe)
 		if leg == left_leg:
 			left_knee = knee
 		else:
 			right_knee = knee
-	ball(model,Vector3(0,0.89,0),Vector3(waist,0.29,0.22),bottom_material)
-	ball(model,Vector3(0,1.17,0),Vector3(shoulder,0.53,0.235),top_material)
-	ball(model,Vector3(0,1.00,0),Vector3(waist,0.25,0.215),top_material)
-	ball(model,Vector3(0,1.41,0),Vector3(0.13,0.20,0.13),skin)
-	var collar := mat(Color("#f5eee1") if feminine else Color("#d7e1e6"))
-	ball(model,Vector3(0,1.36,-0.09),Vector3(0.19,0.07,0.08),collar)
-	left_arm = part(model,Vector3(-shoulder*0.49,1.35,0))
-	right_arm = part(model,Vector3(shoulder*0.49,1.35,0))
-	for arm in [left_arm,right_arm]:
-		ball(arm,Vector3(0,-0.14,0),Vector3(0.112,0.29,0.123),skin)
-		sleeves.append(ball(arm,Vector3(0,-0.06,0),Vector3(0.15,0.19,0.15),top_material))
-		var elbow := part(arm,Vector3(0,-0.275,0))
-		ball(elbow,Vector3(0,-0.116,0),Vector3(0.085,0.25,0.09),skin)
-		ball(elbow,Vector3(0,-0.27,-0.005),Vector3(0.09,0.145,0.075),skin)
-		ball(elbow,Vector3(0.041 if arm==left_arm else -0.041,-0.23,-0.008),Vector3(0.041,0.077,0.048),skin)
+
+	# Softly shaped waist and torso. Separate garment meshes allow outfit silhouettes.
+	sphere(model, Vector3(0, 0.91, 0), Vector3(0.46, 0.29, 0.29), bottom_material)
+	sphere(model, Vector3(0, 1.20, 0), Vector3(shoulder, 0.57, 0.32), top_material)
+	sphere(model, Vector3(0, 1.00, -0.012), Vector3(0.34, 0.25, 0.30), top_material)
+	skirt = cylinder(model,Vector3(0,0.90,0),0.18,0.27,0.32,bottom_material)
+	skirt.visible = false
+	capsule(model, Vector3(0, 1.52, 0), 0.075, 0.22, skin)
+	var collar := mat("#f2e9df")
+	sphere(model, Vector3(0, 1.43, -0.17), Vector3(0.17, 0.065, 0.045), collar)
+	for y in [1.24, 1.12]:
+		sphere(model, Vector3(0, y, -0.292), Vector3(0.018, 0.018, 0.012), mat("#d6c7b8"))
+
+	# Shoulder pivots, sleeves, forearms and hands.
+	left_arm = part(model, Vector3(-shoulder * 0.49, 1.39, 0))
+	right_arm = part(model, Vector3(shoulder * 0.49, 1.39, 0))
+	for arm in [left_arm, right_arm]:
+		capsule(arm, Vector3(0, -0.15, 0), 0.075, 0.35, skin)
+		sleeves.append(capsule(arm, Vector3(0, -0.10, 0), 0.091, 0.25, top_material))
+		var forearm := part(arm, Vector3(0, -0.30, 0))
+		capsule(forearm, Vector3(0, -0.14, 0), 0.061, 0.31, skin)
+		sphere(forearm, Vector3(0, -0.31, -0.012), Vector3(0.095, 0.105, 0.075), skin)
 		if arm == left_arm:
-			left_elbow = elbow
+			left_forearm = forearm
 		else:
-			right_elbow = elbow
-	# Facial features, expressive eyes and differentiated hairstyles.
-	head_pivot = part(model,Vector3(0,1.555,0))
-	var h := 0.31 if feminine else 0.32
-	ball(head_pivot,Vector3(0,0.091,0),Vector3(h,0.39,0.293),skin)
-	ball(head_pivot,Vector3(0,0.015,-0.012),Vector3(h*0.78,0.21,0.25),skin)
-	ball(head_pivot,Vector3(0,0.126,0.035),Vector3(h*1.07,0.397,0.324),hair)
-	ball(head_pivot,Vector3(0,0.082,-0.038),Vector3(h*0.94,0.32,0.25),skin)
-	for side in [-1,1]:
-		ball(head_pivot,Vector3(side*0.151,0.067,0),Vector3(0.057,0.083,0.057),skin)
-		var eye := part(head_pivot,Vector3(side*0.066,0.103,-0.157))
-		ball(eye,Vector3.ZERO,Vector3(0.079,0.045,0.028),mat(Color("#f8f2ed")))
-		ball(eye,Vector3(0,0,-0.013),Vector3(0.038,0.042,0.015),mat(Color("#734e3c") if feminine else Color("#4a697b")))
-		ball(eye,Vector3(0,0,-0.021),Vector3(0.021,0.031,0.01),ink)
-		ball(eye,Vector3(-0.009,0.012,-0.027),Vector3(0.011,0.012,0.007),mat(Color.WHITE))
-		ball(eye,Vector3(0,0.023,-0.006),Vector3(0.083,0.013,0.028),hair)
-		eye_parts.append(eye)
-		ball(head_pivot,Vector3(side*0.065,0.15,-0.155),Vector3(0.072,0.016,0.025),hair,Vector3(0,0,side*0.11))
-		ball(head_pivot,Vector3(side*0.102,0.052,-0.133),Vector3(0.063,0.029,0.018),mat(Color("#e4a395")))
-	ball(head_pivot,Vector3(0,0.061,-0.172),Vector3(0.048,0.055,0.049),skin)
-	ball(head_pivot,Vector3(0,0.007,-0.155),Vector3(0.084,0.022,0.025),mat(Color("#a96663")))
-	ball(head_pivot,Vector3(0,-0.006,-0.149),Vector3(0.057,0.012,0.024),mat(Color("#db9a91")))
+			right_forearm = forearm
+
+	# Head, ears, face and layered hair.
+	head_pivot = part(model, Vector3(0, 1.63, 0))
+	sphere(head_pivot, Vector3(0, 0.015, 0), Vector3(0.315, 0.405, 0.285), skin)
+	for side in [-1.0, 1.0]:
+		sphere(head_pivot, Vector3(side * 0.292, 0.015, 0.012), Vector3(0.060, 0.090, 0.060), skin)
+		sphere(head_pivot, Vector3(side * 0.297, 0.015, -0.015), Vector3(0.025, 0.045, 0.024), mat("#a96f59"))
+	# Hair cap and rear volume.
+	sphere(head_pivot, Vector3(0, 0.145, 0.045), Vector3(0.345, 0.255, 0.315), hair)
+	sphere(head_pivot, Vector3(0, -0.015, 0.178), Vector3(0.305, 0.355, 0.205), hair)
+	for i in range(5):
+		var x := -0.17 + float(i) * 0.085
+		capsule(head_pivot, Vector3(x, 0.115 - absf(x) * 0.12, -0.225), 0.043, 0.235, hair_light if i % 2 == 0 else hair, Vector3(0, 0, -x * 1.8))
 	if feminine:
-		ball(head_pivot,Vector3(0,0.06,0.13),Vector3(0.34,0.49,0.20),hair)
-		for side in [-1,1]:
-			ball(head_pivot,Vector3(side*0.149,-0.005,0.025),Vector3(0.105,0.45,0.16),hair,Vector3(0,0,side*0.06))
-			ball(head_pivot,Vector3(side*0.147,-0.17,0.048),Vector3(0.12,0.36,0.15),hair_light,Vector3(0,0,-side*0.14))
-			ball(head_pivot,Vector3(side*0.168,0.037,-0.021),Vector3(0.021,0.025,0.02),mat(Color("#d5af73")))
-		for i in range(5):
-			ball(head_pivot,Vector3(-0.108+i*0.051,0.188,-0.126),Vector3(0.085,0.19,0.105),hair_light,Vector3(0.12,0,-0.25+i*0.12))
+		for side in [-1.0, 1.0]:
+			capsule(head_pivot, Vector3(side * 0.245, -0.20, 0.045), 0.075, 0.63, hair, Vector3(0, 0, -side * 0.10))
+			capsule(head_pivot, Vector3(side * 0.252, -0.26, -0.015), 0.027, 0.43, hair_light, Vector3(0, 0, -side * 0.10))
 	else:
-		for i in range(5):
-			ball(head_pivot,Vector3(-0.112+i*0.055,0.215,-0.085),Vector3(0.112,0.15,0.17),hair_light,Vector3(0.12,0,-0.5+i*0.10))
+		for side in [-1.0, 1.0]:
+			capsule(head_pivot, Vector3(side * 0.255, -0.035, 0.045), 0.055, 0.31, hair, Vector3(0, 0, -side * 0.08))
+
+	# Large expressive anime eyes with layered iris, pupil and catchlights.
+	for side in [-1.0, 1.0]:
+		var eye := part(head_pivot, Vector3(side * 0.105, 0.025, -0.253))
+		sphere(eye, Vector3.ZERO, Vector3(0.088, 0.082, 0.034), mat("#fff8f1", 0.35))
+		sphere(eye, Vector3(0, -0.004, -0.025), Vector3(0.050, 0.059, 0.020), mat("#805d48", 0.34))
+		sphere(eye, Vector3(0, -0.006, -0.041), Vector3(0.027, 0.039, 0.012), mat("#22232b", 0.3))
+		sphere(eye, Vector3(-0.014, 0.018, -0.050), Vector3(0.014, 0.017, 0.008), mat("#ffffff", 0.2))
+		sphere(eye, Vector3(0.014, -0.020, -0.049), Vector3(0.007, 0.008, 0.006), mat("#d8e7ed", 0.2))
+		eye_parts.append(eye)
+		var brow := box(head_pivot, Vector3(side * 0.108, 0.133, -0.257), Vector3(0.105, 0.018, 0.025), hair, Vector3(0, 0, -side * 0.08))
+		brows.append(brow)
+		box(head_pivot, Vector3(side * 0.108, -0.080, -0.246), Vector3(0.10, 0.012, 0.012), mat("#d99a87"))
+	sphere(head_pivot, Vector3(0, -0.035, -0.278), Vector3(0.036, 0.043, 0.027), skin)
+	mouth = sphere(head_pivot, Vector3(0, -0.125, -0.265), Vector3(0.075, 0.022, 0.018), mat("#9e5d5c"))
+	sphere(head_pivot, Vector3(0, -0.140, -0.266), Vector3(0.047, 0.010, 0.010), mat("#e9aaa0"))
 	set_outfit("Rumah")
-	# Rest pose is front-facing along local -Z.
+	set_mood("happy")
 	set_process(true)
 
 func set_outfit(outfit: String) -> void:
 	if top_material == null:
 		return
 	var palette := {
-		"Rumah":["#e2ab99","#657b95"] if feminine else ["#82b1cf","#47566a"],
-		"Piyama":["#dac0dc","#bfa9d2"] if feminine else ["#8fa6bb","#879aaf"],
-		"Casual":["#f1dfca","#6489a2"],
-		"Kencan":["#b87382","#33495a"] if feminine else ["#778fa6","#343d4e"],
-		"Kerja":["#e6e5df","#394957"],
-		"Pesta":["#8b729d","#3f3d52"],
-		"Formal":["#e6dcc9","#334052"],
-		"Couple":["#87b9a9","#536a75"],
-		"Bepergian":["#e7b86f","#596c86"],
-		"Pantai":["#75c9cc","#d5b799"]
+		"Rumah": ["#e4b4a0", "#687e94"] if feminine else ["#82b1cf", "#45566b"],
+		"Piyama": ["#d8c4e2", "#a99bbb"] if feminine else ["#9bb5c7", "#788da2"],
+		"Casual": ["#e7d8c7", "#5f8197"],
+		"Kencan": ["#ba7888", "#394b61"] if feminine else ["#7e9bb3", "#344256"],
+		"Kerja": ["#e9e4dc", "#3c4b5b"],
+		"Pesta": ["#8d759e", "#474258"],
+		"Formal": ["#e5ddcf", "#303e52"],
+		"Couple": ["#83b5a6", "#526d78"],
+		"Bepergian": ["#d7a96f", "#5c7188"],
+		"Pantai": ["#76bdc5", "#d5ad7f"]
 	}
-	var colors: Array = palette.get(outfit,palette["Rumah"])
+	var colors: Array = palette.get(outfit, palette["Rumah"])
 	top_material.albedo_color = Color(colors[0])
 	bottom_material.albedo_color = Color(colors[1])
+	var short_style := outfit in ["Rumah", "Casual", "Pantai"]
+	for piece in lower_pants:
+		piece.visible = not short_style
 	for sleeve in sleeves:
-		sleeve.visible = not (feminine and outfit in ["Rumah","Pantai","Casual"])
-	for piece in longs:
-		piece.visible = not (outfit == "Pantai" or (feminine and outfit == "Rumah"))
+		sleeve.visible = outfit not in ["Rumah", "Casual", "Pantai"]
+	if is_instance_valid(skirt):
+		skirt.visible = feminine and outfit in ["Kencan", "Pesta"]
 
 func set_pose(new_pose: String) -> void:
 	pose = new_pose
 
 func set_mood(new_mood: String) -> void:
 	mood = new_mood
+	if is_instance_valid(mouth):
+		mouth.scale.y = 0.030 if mood in ["happy", "shy"] else 0.018
+	if brows.size() == 2:
+		for i in range(2):
+			brows[i].rotation.z = (0.08 if mood == "sad" else -0.04 if mood == "happy" else 0.0) * (-1.0 if i == 0 else 1.0)
 
 func _process(delta: float) -> void:
 	if model == null:
 		return
 	elapsed += delta
-	var t := elapsed+phase
-	var blend := minf(delta*9.0,1.0)
-	var gait := sin(t*5.8)
-	var body_y := sin(t*2.4)*0.013
+	var t := elapsed + phase
+	var blend := minf(delta * 10.0, 1.0)
+	var gait := sin(t * 6.0)
+	var body_y := sin(t * 2.0) * 0.012
 	var root_rot := Vector3.ZERO
-	var a := Vector3(0,0,-0.13)
-	var b := Vector3(0,0,0.13)
-	var le := Vector3(-0.13,0,0)
-	var re := Vector3(-0.13,0,0)
-	var l := Vector3.ZERO
-	var r := Vector3.ZERO
-	var lk := Vector3.ZERO
-	var rk := Vector3.ZERO
-	var head_r := Vector3(0,sin(t*1.3)*0.08,0)
+	var left_arm_target := Vector3.ZERO
+	var right_arm_target := Vector3.ZERO
+	var left_forearm_target := Vector3.ZERO
+	var right_forearm_target := Vector3.ZERO
+	var left_leg_target := Vector3.ZERO
+	var right_leg_target := Vector3.ZERO
+	var left_knee_target := Vector3.ZERO
+	var right_knee_target := Vector3.ZERO
+	var head_target := Vector3(0, sin(t * 1.25) * 0.045, 0)
 	match pose:
 		"walk":
-			l.x = gait*0.54
-			r.x = -gait*0.54
-			a.x = -gait*0.35
-			b.x = gait*0.35
-			lk.x = maxf(0,-gait)*0.42
-			rk.x = maxf(0,gait)*0.42
-			body_y = absf(gait)*0.035
-		"sit","tv":
-			body_y = -0.40
-			l.x = 1.36
-			r.x = 1.36
-			lk.x = -1.30
-			rk.x = -1.30
-			a.x = 0.55
-			b.x = 0.55
-			le.x = 0.7
-			re.x = 0.7
+			left_leg_target.x = gait * 0.48
+			right_leg_target.x = -gait * 0.48
+			left_arm_target.x = -gait * 0.28
+			right_arm_target.x = gait * 0.28
+			left_knee_target.x = maxf(0, -gait) * 0.34
+			right_knee_target.x = maxf(0, gait) * 0.34
+			body_y = absf(gait) * 0.025
+		"sit", "tv":
+			body_y = -0.34
+			left_leg_target.x = 1.25
+			right_leg_target.x = 1.25
+			left_knee_target.x = -1.18
+			right_knee_target.x = -1.18
+			left_arm_target.z = 0.30
+			right_arm_target.z = -0.30
 		"talk":
-			a.x = 0.45+sin(t*3)*0.18
-			le.x = 0.9
-			b.z = 0.22
-			head_r.z = 0.07*sin(t*2)
+			right_arm_target.x = 0.35 + sin(t * 2.8) * 0.18
+			right_arm_target.z = -0.30
+			right_forearm_target.z = -0.18
+			head_target.z = sin(t * 1.8) * 0.045
 		"hug":
-			a = Vector3(1.10,0,-0.30)
-			b = Vector3(1.10,0,0.30)
-			le.x = 0.50
-			re.x = 0.50
-			head_r.z = 0.12
-		"cook","clean","work":
-			a.x = 0.65+sin(t*4.1)*0.22
-			b.x = 0.65-sin(t*4.1)*0.22
-			le.x = 0.7
-			re.x = 0.7
-			head_r.x = -0.17
+			left_arm_target.z = 1.18
+			right_arm_target.z = -1.18
+			left_forearm_target.z = 0.34
+			right_forearm_target.z = -0.34
+			head_target.z = 0.10
+		"kiss":
+			left_arm_target.z = 0.76
+			right_arm_target.z = -0.76
+			left_forearm_target.z = 0.22
+			right_forearm_target.z = -0.22
+			head_target.z = -0.12 if feminine else 0.12
+		"sleep_portrait":
+			left_arm_target.z = 0.46
+			right_arm_target.z = -0.46
+			head_target.z = 0.10
 		"sleep":
-			body_y = 0.42
-			root_rot.x = -PI/2
-			a.z = -0.22
-			b.z = 0.22
+			root_rot.x = -PI / 2.0
+			left_arm_target.z = 0.20
+			right_arm_target.z = -0.20
+			head_target.z = 0.06
+		"cuddle_sleep":
+			root_rot.x = -PI / 2.0
+			left_arm_target.z = 0.85
+			right_arm_target.z = -0.30
+			left_forearm_target.z = 0.30
+			head_target.z = 0.08
+		"cook", "clean", "work":
+			left_arm_target.x = 0.62 + sin(t * 3.8) * 0.18
+			right_arm_target.x = 0.62 - sin(t * 3.8) * 0.18
+			left_forearm_target.x = -0.35
+			right_forearm_target.x = -0.35
+			head_target.x = -0.10
 		"wave":
-			b.x = 1.56
-			b.z = 0.5
-			re.x = 1.12+sin(t*6)*0.38
-	if mood == "sad":
-		head_r.x -= 0.16
-		head_r.z = -0.09
-	model.position.y = lerpf(model.position.y,body_y,blend)
-	model.rotation = model.rotation.lerp(root_rot,blend)
-	head_pivot.rotation = head_pivot.rotation.lerp(head_r,blend)
-	left_arm.rotation = left_arm.rotation.lerp(a,blend)
-	right_arm.rotation = right_arm.rotation.lerp(b,blend)
-	left_elbow.rotation = left_elbow.rotation.lerp(le,blend)
-	right_elbow.rotation = right_elbow.rotation.lerp(re,blend)
-	left_leg.rotation = left_leg.rotation.lerp(l,blend)
-	right_leg.rotation = right_leg.rotation.lerp(r,blend)
-	left_knee.rotation = left_knee.rotation.lerp(lk,blend)
-	right_knee.rotation = right_knee.rotation.lerp(rk,blend)
-	var blink := 0.12 if fmod(t,4.1)<0.13 or pose=="sleep" else 1.0
+			right_arm_target.z = -1.65
+			right_arm_target.x = -0.35
+			right_forearm_target.z = -0.30
+		"beach":
+			left_arm_target.z = 0.12
+			right_arm_target.z = -0.12
+	model.position.y = lerpf(model.position.y, body_y, blend)
+	model.rotation = model.rotation.lerp(root_rot, blend)
+	head_pivot.rotation = head_pivot.rotation.lerp(head_target, blend)
+	left_arm.rotation = left_arm.rotation.lerp(left_arm_target, blend)
+	right_arm.rotation = right_arm.rotation.lerp(right_arm_target, blend)
+	left_forearm.rotation = left_forearm.rotation.lerp(left_forearm_target, blend)
+	right_forearm.rotation = right_forearm.rotation.lerp(right_forearm_target, blend)
+	left_leg.rotation = left_leg.rotation.lerp(left_leg_target, blend)
+	right_leg.rotation = right_leg.rotation.lerp(right_leg_target, blend)
+	left_knee.rotation = left_knee.rotation.lerp(left_knee_target, blend)
+	right_knee.rotation = right_knee.rotation.lerp(right_knee_target, blend)
+	var blink := 0.12 if fmod(t, 4.0) < 0.13 else 1.0
+	if pose in ["sleep", "sleep_portrait", "cuddle_sleep", "kiss"]:
+		blink = 0.06
 	for eye in eye_parts:
-		eye.scale.y = lerpf(eye.scale.y,blink,minf(delta*28,1.0))
+		eye.scale.y = lerpf(eye.scale.y, blink, minf(delta * 24.0, 1.0))

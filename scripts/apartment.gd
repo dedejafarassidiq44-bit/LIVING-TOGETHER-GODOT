@@ -18,6 +18,7 @@ var fabric: StandardMaterial3D
 var plant: StandardMaterial3D
 var floor_root: Node3D
 var furniture: Node3D
+var beach_root: Node3D
 
 func mat(hex: String, roughness: float = 0.85) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
@@ -270,6 +271,57 @@ func build() -> void:
 	box(floor_root,Vector3(6.16,0.15,0),Vector3(0.14,0.29,8.4),trim)
 	box(floor_root,Vector3(2.98,0.15,4.15),Vector3(6.30,0.29,0.15),trim)
 	spawn_people(false,"Rumah","Rumah")
+	beach_root = Node3D.new()
+	add_child(beach_root)
+	build_beach()
+	beach_root.visible = false
+
+func build_beach() -> void:
+	var sand := mat("#e6cf9f")
+	var sea := mat("#3f9db8",0.32)
+	var foam := mat("#d9f2ef",0.45)
+	var palm := mat("#557b58")
+	var trunk := mat("#92704e")
+	var towel := mat("#6d91b6")
+	box(beach_root,Vector3(0,-0.30,0),Vector3(25,0.55,19),sand)
+	box(beach_root,Vector3(0,-0.18,-9.5),Vector3(25,0.28,7.5),sea)
+	for i in range(9):
+		var x := -10.0 + float(i) * 2.5
+		box(beach_root,Vector3(x,-0.025,-5.65 + sin(float(i))*0.18),Vector3(2.1,0.025,0.055),foam)
+	# A few low-cost palms and a shaded picnic spot make this a separate location.
+	for x in [-8.0,7.5]:
+		cylinder(beach_root,Vector3(x,1.55,2.9),0.18,3.3,trunk,0.82)
+		for i in range(6):
+			var a := float(i) * TAU / 6.0
+			var leaf := sphere(beach_root,Vector3(x+cos(a)*0.78,3.05,2.9+sin(a)*0.78),Vector3(0.90,0.12,0.24),palm)
+			leaf.rotation.y = a
+	box(beach_root,Vector3(-5.4,0.015,1.7),Vector3(2.4,0.035,1.5),towel,0.18)
+	cylinder(beach_root,Vector3(5.0,1.55,1.7),0.055,3.1,mat("#54616a",0.32))
+	var canopy := sphere(beach_root,Vector3(5.0,2.9,1.7),Vector3(1.65,0.22,1.65),mat("#d98c82"))
+	canopy.rotation.x = 0.12
+	for x in [-2.8,2.8]:
+		var rock := sphere(beach_root,Vector3(x,0.06,-4.7),Vector3(0.72,0.16,0.36),mat("#b9b09c"))
+		rock.rotation.y = x * 0.2
+
+func set_beach_mode(enabled: bool) -> void:
+	if not is_instance_valid(beach_root):
+		return
+	beach_root.visible = enabled
+	floor_root.visible = not enabled
+	furniture.visible = not enabled
+	if enabled:
+		environment.background_color = Color("#a8d6e8")
+		environment.ambient_light_color = Color("#f5e6d1")
+		environment.ambient_light_energy = 1.0
+		sun.light_energy = 1.35
+		room_light.light_energy = 0.0
+		camera.size = 16.0
+	else:
+		environment.background_color = Color("#d4dfe1")
+		camera.size = 14.3
+		set_time(16)
+	camera.position = Vector3(11.0,12.9,15.5)
+	camera.look_at(Vector3(0,0.8,0))
 
 func plant_pot(p: Vector3, scale_factor: float) -> void:
 	cylinder(furniture,p+Vector3(0,0.23,0),0.25,0.44,mat("#b6876d"),1.20)
@@ -396,6 +448,27 @@ func pose_pair(pose_name: String) -> float:
 		"sleep":
 			pp = Vector3(4.01,0.32,1.86)
 			qp = Vector3(4.86,0.32,1.86)
+			p_face = PI
+			q_face = PI
+		"cuddle_sleep":
+			pp = Vector3(4.18,0.32,1.95)
+			qp = Vector3(4.62,0.32,1.95)
+			p_pose = "cuddle_sleep"
+			q_pose = "cuddle_sleep"
+			p_face = PI
+			q_face = PI
+		"kiss":
+			pp = Vector3(-0.22,0.05,1.18)
+			qp = Vector3(0.22,0.05,1.18)
+			p_pose = "kiss"
+			q_pose = "kiss"
+			p_face = -PI/2
+			q_face = PI/2
+		"beach":
+			pp = Vector3(-0.48,0.05,1.12)
+			qp = Vector3(0.48,0.05,1.12)
+			p_pose = "beach"
+			q_pose = "beach"
 			p_face = PI
 			q_face = PI
 		"work":
